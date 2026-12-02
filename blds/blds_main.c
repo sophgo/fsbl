@@ -93,12 +93,12 @@ extern uint32_t __STACKS_END__;
 void __attribute__((section(".text.entry"))) blds_entry(void)
 {
 	__BLDS_STACKS_SWITCH__
-
 	//ddr enter self-refresh
 	ddr_suspend_entry();
 
-    rtc_clr_ddr_pwrok();
+	rtc_clr_ddr_pwrok();
 	rtc_clr_rmio_pwrok();
+
 
 #ifndef SUSPEND_USE_WDG_RST
 	//rtc request suspend

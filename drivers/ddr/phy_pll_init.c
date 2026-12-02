@@ -20,6 +20,7 @@ void pll_init(void)
 	freq_in = 1000;
 	mod_freq = 100;
 	dev_freq = 15;
+
 	NOTICE("Data rate=%d.\n", ddr_data_rate);
 #ifdef SSC_EN
 	tar_freq = (ddr_data_rate >> 4) * 0.985;
@@ -29,8 +30,10 @@ void pll_init(void)
 	reg_set = (uint64_t)freq_in * 67108864 / tar_freq;
 	reg_span = ((tar_freq * 250) / mod_freq);
 	reg_step = reg_set * dev_freq / (reg_span * 1000);
+#ifndef CONFIG_AOV_REDUCE_TIME
 	uartlog("ddr_data_rate = %d, freq_in = %d reg_set = %lx tar_freq = %x reg_span = %lx reg_step = %lx\n",
 		ddr_data_rate, freq_in, reg_set, tar_freq, reg_span, reg_step);
+#endif
 	// uartlog("reg_set = %lx\n", reg_set);
 	// uartlog("tar_freq = %x\n", tar_freq);
 	// uartlog("reg_span = %lx\n", reg_span);

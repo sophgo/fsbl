@@ -50,7 +50,7 @@ int decompress_lzma(void *dst, size_t *dst_size, const void *src, size_t src_siz
 
 	SzInit();
 
-	INFO("LZMA1/%p/%p.\n", dst, src);
+	INFO("[BL2] LZMA start: dst=%p src=%p\n", dst, src);
 
 	prop = src;
 	src += LZMA_PROPS_SIZE;
@@ -63,7 +63,12 @@ int decompress_lzma(void *dst, size_t *dst_size, const void *src, size_t src_siz
 	src += 8;
 	src_size -= 8;
 
-	INFO("LZMA2/uncomp_size=0x%lx\n", uncomp_size);
+	/* uncomp_size is the decompressed size read from the LZMA header. A value of
+	 * 0xffffffff is the "size unknown" sentinel used by the streaming encoder and
+	 * is NOT an error; LzmaDecode then stops on the end-of-stream marker.
+	 */
+	INFO("[BL2] LZMA header: uncomp_size=0x%lx%s\n", uncomp_size,
+	     (uncomp_size == 0xffffffff) ? " (size unknown, stream mode)" : "");
 	ret = LzmaDecode(dst, &uncomp_size, src, &src_size, prop, LZMA_PROPS_SIZE, LZMA_FINISH_END, &status, &alloc);
 
 	if (ret != SZ_OK) {
@@ -72,7 +77,7 @@ int decompress_lzma(void *dst, size_t *dst_size, const void *src, size_t src_siz
 	}
 
 	*dst_size = uncomp_size;
-	INFO("LZMA9/0x%lx\n", *dst_size);
+	INFO("[BL2] LZMA done: out_size=0x%lx\n", *dst_size);
 
 	return 0;
 }
@@ -103,7 +108,7 @@ int decompress_lz4(void *dst, size_t *dst_size, const void *src, size_t src_size
 
 	SzInit();
 
-	INFO("LZ4/%p/%p.\n", dst, src);
+	INFO("[BL2] LZ4 start: dst=%p src=%p\n", dst, src);
 
 	dctxStatus = LZ4F_createDecompressionContext(&dctx, LZ4F_VERSION);
 
@@ -113,7 +118,7 @@ int decompress_lz4(void *dst, size_t *dst_size, const void *src, size_t src_size
 	}
 
 	ret = LZ4F_decompress(dctx, dst, dst_size, src, &src_size, NULL);
-	INFO("dst_size=%lu src_size=%lu ret=%zd\n", *dst_size, src_size, ret);
+	INFO("[BL2] LZ4 done: out_size=%lu in_size=%lu ret=%zd\n", *dst_size, src_size, ret);
 	if (LZ4F_isError(dctxStatus)) {
 		ERROR("LZ4F_decompress=%lu\n", ret);
 		return -1;
@@ -129,7 +134,8 @@ int decompress(void *dst, size_t *dst_size, const void *src, size_t src_size, en
 {
 	int ret = -EINVAL;
 
-	NOTICE("DCP/%p/0x%lx/%p/0x%lx/%d.\n", dst, *dst_size, src, src_size, type);
+	INFO("[BL2] %s: dst=%p dst_size=0x%lx src=%p src_size=0x%lx type=%d\n",
+	     __func__, dst, *dst_size, src, src_size, type);
 
 	switch (type) {
 	case COMP_LZ4:
@@ -143,7 +149,7 @@ int decompress(void *dst, size_t *dst_size, const void *src, size_t src_size, en
 		break;
 	}
 
-	NOTICE("DCP/0x%lx/%d.\n", *dst_size, ret);
+	INFO("[BL2] %s done: out_size=0x%lx ret=%d\n", __func__, *dst_size, ret);
 
 	return ret;
 }

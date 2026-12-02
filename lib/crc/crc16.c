@@ -48,14 +48,53 @@ static const uint16_t crc16_tab[] = {
 	0x2e93, 0x3eb2, 0x0ed1, 0x1ef0,
 };
 
+/* slice-by-8: crc16_tab8[k][b] = CRC of byte b followed by k zero bytes; built on first use in BSS */
+static uint16_t crc16_tab8[8][256];
+static int crc16_tab8_ready;
+
+static void crc16_tab8_init(void)
+{
+	int k, b;
+
+	for (b = 0; b < 256; b++)
+		crc16_tab8[0][b] = crc16_tab[b];
+	for (k = 1; k < 8; k++)
+		for (b = 0; b < 256; b++) {
+			uint16_t c = crc16_tab8[k - 1][b];
+
+			crc16_tab8[k][b] = crc16_tab[c >> 8] ^ (uint16_t)(c << 8);
+		}
+	crc16_tab8_ready = 1;
+}
+
 uint16_t crc16_ccitt(uint16_t crc_start, const void *_buf, int len)
 {
 	const uint8_t *buf = _buf;
-	int i;
-	uint16_t cksum;
+	uint16_t cksum = crc_start;
+	uint64_t w;
 
-	cksum = crc_start;
-	for (i = 0; i < len; i++)
+	if (!crc16_tab8_ready)
+		crc16_tab8_init();
+
+	while (len > 0 && ((uintptr_t)buf & 7)) {
+		cksum = crc16_tab[((cksum >> 8) ^ *buf++) & 0xff] ^ (cksum << 8);
+		len--;
+	}
+
+	/* little-endian: byte 0 of the stream is the low byte of w */
+	for (; len >= 8; len -= 8, buf += 8) {
+		w = *(const uint64_t *)buf;
+		cksum = crc16_tab8[7][(w & 0xff) ^ (cksum >> 8)] ^
+			crc16_tab8[6][((w >> 8) & 0xff) ^ (cksum & 0xff)] ^
+			crc16_tab8[5][(w >> 16) & 0xff] ^
+			crc16_tab8[4][(w >> 24) & 0xff] ^
+			crc16_tab8[3][(w >> 32) & 0xff] ^
+			crc16_tab8[2][(w >> 40) & 0xff] ^
+			crc16_tab8[1][(w >> 48) & 0xff] ^
+			crc16_tab8[0][w >> 56];
+	}
+
+	while (len-- > 0)
 		cksum = crc16_tab[((cksum >> 8) ^ *buf++) & 0xff] ^ (cksum << 8);
 
 	return cksum;

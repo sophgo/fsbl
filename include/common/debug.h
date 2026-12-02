@@ -35,7 +35,7 @@
 #endif
 #endif
 
-#if LOG_LEVEL >= LOG_LEVEL_NOTICE
+#if LOG_LEVEL >= LOG_LEVEL_NOTICE && !defined(CONFIG_AOV_REDUCE_TIME)
 # define NOTICE(...)	tf_printf(NOTICE_STR __VA_ARGS__)
 #else
 # define NOTICE(...)
@@ -53,13 +53,13 @@
 # define WARN(...)
 #endif
 
-#if LOG_LEVEL >= LOG_LEVEL_INFO
+#if LOG_LEVEL >= LOG_LEVEL_INFO && !defined(CONFIG_AOV_REDUCE_TIME)
 # define INFO(...)	tf_printf("INFO:    " __VA_ARGS__)
 #else
 # define INFO(...)
 #endif
 
-#if LOG_LEVEL >= LOG_LEVEL_VERBOSE
+#if LOG_LEVEL >= LOG_LEVEL_VERBOSE && !defined(CONFIG_AOV_REDUCE_TIME)
 # define VERBOSE(...)	tf_printf("VERBOSE: " __VA_ARGS__)
 #else
 # define VERBOSE(...)

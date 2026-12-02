@@ -2,7 +2,7 @@
 # ifeq ("$(wildcard $(BLCP_PATH))","")
 # BLCP_PATH = test/empty.bin
 # endif
-FIP_COMPRESS ?= lzma
+FIP_COMPRESS ?= lz4
 
 CHIP_CONF_PATH = ${BUILD_PLAT}/chip_conf.bin
 

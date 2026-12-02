@@ -850,7 +850,7 @@ int psci_spd_migrate_info(u_register_t *mpidr)
  ******************************************************************************/
 void psci_print_power_domain_map(void)
 {
-#if LOG_LEVEL >= LOG_LEVEL_INFO
+#if LOG_LEVEL >= LOG_LEVEL_INFO && !defined(CONFIG_AOV_REDUCE_TIME)
 	unsigned int idx;
 	plat_local_state_t state;
 	plat_local_state_type_t state_type;

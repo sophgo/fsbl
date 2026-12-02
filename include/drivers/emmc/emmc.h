@@ -52,6 +52,7 @@
 #define EMMC_RESPONSE_R4		1
 #define EMMC_RESPONSE_R5		1
 
+/* Must match CVI_EMMC_FSBL_RCA in u-boot sdhci-cv184x.c (HS200 resume) */
 #define EMMC_FIX_RCA			6	/* > 1 */
 #define RCA_SHIFT_OFFSET		16
 

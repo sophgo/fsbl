@@ -16,9 +16,13 @@
 #define DDR_VENDOR_NY_N20_1G		0b01011
 #define DDR_VENDOR_ESMT_N21_2G		0b01100
 #define DDR_VENDOR_ESMT_N19_4G		0b01101
-#define DDR_VENDOR_UNILC_N25_512M_DDR2	0b01110
-#define DDR_VENDOR_UNILC_N25_1G		0b01111
-#define DDR_VENDOR_UNILC_N21_2G		0b10000
+#define DDR_VENDOR_UNIIC_N25_512M_DDR2	0b01110
+#define DDR_VENDOR_UNIIC_N25_1G		0b01111
+#define DDR_VENDOR_UNIIC_N21_2G		0b10000
+/* Software-only vendor ids for external DDR (same convention as cv181x);
+ * efuse is never programmed with these values.
+ */
+#define DDR_EXTERN_DDR3			0b11111
 
 #define DDR_CAPACITY_UNKNOWN		0b000
 #define DDR_CAPACITY_512M		0b001
@@ -26,9 +30,17 @@
 #define DDR_CAPACITY_2G			0b011
 #define DDR_CAPACITY_4G			0b100
 
+/* Package code = efuse_leakage[31:29]. All codes are listed even if a
+ * package is not used on this chip, so the name always matches the code.
+ */
 #define PKG_UNKNOWN			0b000
-#define PKG_QFN				0b001
-#define PKG_BGA				0b010
+#define PKG_QFN88			0b001
+#define PKG_BGA205			0b010
+#define PKG_QFN68			0b011
+#define PKG_QFN96			0b100
+#define PKG_BGA285			0b101
+#define PKG_BGA320			0b110
+#define PKG_BGA169			0b111
 
 #define DDR_TYPE_UNKNOWN		0
 #define DDR_TYPE_DDR2			1

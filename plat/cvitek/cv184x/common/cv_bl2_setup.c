@@ -398,19 +398,18 @@ void platform_warmentry(void)
 
 		if (p_rom_api.load_image(&fip_param2,
 			fip_param1->param2_loadaddr,
-			PARAM2_SIZE, 0) < 0) {
+			PARAM2_SIZE - sizeof(fip_param2.reserved4), 0) < 0) {
 			fip_param2.blcp_2nd_runaddr = 0;
 			ERROR("param2 load fail\n");
 		}
-
 		NOTICE("ddr resume...\n");
 		ddr_resume();
 		NOTICE("ddr resume end\n");
-
 		sys_pll_init();
 		sys_switch_all_to_pll();
 		blcp_2nd_c906l_reset(&fip_param2);
 #ifdef AARCH64
+		dcsw_op_all(DCCISW);
 		disable_mmu_icache_el3();
 		__asm__ volatile("tlbi alle3\n");
 #endif
@@ -479,7 +478,7 @@ void switch_rtc_mode_2nd_stage(void)
 	// mdelay(50);
 	read_data = mmio_read_32(REG_RTC_CTRL_BASE + RTC_CTRL0_STATUS0);
 
-	if (get_pkg() == PKG_QFN || (read_data & 0x02000000) == 0x00) {
+	if (get_pkg() == PKG_QFN88 || (read_data & 0x02000000) == 0x00) {
 
 		read_data = mmio_read_32(REG_RTC_CTRL_BASE + RTC_CTRL0);
 		// reg_rtc_mode = rtc_ctrl0[10]
@@ -516,16 +515,10 @@ void set_rtc_en_registers(void)
 	}
 
 	mmio_write_32(REG_RTC_BASE + RTC_EN_SHDN_REQ, 0x01);
-	while (mmio_read_32(REG_RTC_BASE + RTC_EN_SHDN_REQ) != 0x01)
-		;
 
 	mmio_write_32(REG_RTC_BASE + RTC_EN_WARM_RST_REQ, 0x01);
-	while (mmio_read_32(REG_RTC_BASE + RTC_EN_WARM_RST_REQ) != 0x01)
-		;
 
 	mmio_write_32(REG_RTC_BASE + RTC_EN_PWR_CYC_REQ, 0x01);
-	while (mmio_read_32(REG_RTC_BASE + RTC_EN_PWR_CYC_REQ) != 0x01)
-		;
 
 	mmio_write_32(REG_RTC_BASE + RTC_EN_WDT_RST_REQ, 0x01);
 	while (mmio_read_32(REG_RTC_BASE + RTC_EN_WDT_RST_REQ) != 0x01)
@@ -627,11 +620,14 @@ void platform_setup(void)
 {
 	/* config_rgmii_power(); */
 	time_records->fsbl_start = read_time_ms();
-	NOTICE("\nFSBL %s:%s\n", version_string, build_message);
+
+	NOTICE("\n[BL2] FSBL %s:%s\n", version_string, build_message);
 
 	INFO("fip_param1: param_cksum=0x%x param2_loadaddr=0x%x\n",
 		 fip_param1->param_cksum, fip_param1->param2_loadaddr);
-	//print_sram_log();
+#ifndef CONFIG_AOV_REDUCE_TIME
+	print_sram_log();
+#endif
 
 	rom_api_redirect();
 	setup_dl_flag();

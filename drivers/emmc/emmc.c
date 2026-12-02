@@ -78,6 +78,7 @@ static int emmc_set_ext_csd(unsigned int ext_cmd, unsigned int value)
 }
 
 extern void bm_emmc_set_ext_csd(unsigned int index, unsigned int value);
+extern int bm_emmc_set_clk(int clk);
 
 static int emmc_set_ios(int clk, int bus_width)
 {
@@ -90,7 +91,7 @@ static int emmc_set_ios(int clk, int bus_width)
 			return ret;
 	}
 
-	/* set hs mode */
+	/* Prefer HS200; fall back to HS 52MHz if tuning fails. */
 	if (emmc_csd.spec_vers == 4) {
 		/*
 		 *	0x0:Selecting backwards compatibility interface timing
@@ -99,12 +100,30 @@ static int emmc_set_ios(int clk, int bus_width)
 		 *	0x3:HS400
 		 *	BIT(4)~BIT(7):driver strengrh, default:0
 		 */
+		ret = emmc_set_ext_csd(CMD_EXTCSD_HS_TIMING, 0x2);
+		if (ret < 0)
+			return ret;
+
+		ret = ops->set_ios(clk, bus_width, 1);
+		if (ret == 0)
+			return 0;
+
+		ERROR("eMMC HS200 failed (%d), fallback to HS 52MHz\n", ret);
+		/*
+		 * Tuning failed, so 200MHz is not reliable: lower SDCLK to the HS
+		 * rate before sending CMD6/CMD13 (same order as Linux
+		 * mmc_hs400_to_hs200), then switch card timing.
+		 */
+		ret = bm_emmc_set_clk(52 * 1000 * 1000);
+		if (ret < 0)
+			return ret;
 		ret = emmc_set_ext_csd(CMD_EXTCSD_HS_TIMING, 0x1);
 		if (ret < 0)
 			return ret;
+		return ops->set_ios(52 * 1000 * 1000, bus_width, 1);
 	}
 
-	return ops->set_ios(clk, bus_width, 1);
+	return ops->set_ios(clk, bus_width, 0);
 }
 
 #define MAX_EMMC_INIT_ROUND 2
@@ -165,8 +184,28 @@ retry:
 		return ret;
 
 	memcpy(&emmc_cid, &cmd.resp_data, sizeof(cmd.resp_data));
-	INFO("cid manufacturer_id:0x%x card_bga:0x%x name:%s\n",
-		emmc_cid.manufacturer_id, emmc_cid.card_bga, emmc_cid.product_name);
+	/* product_name is a fixed 6-byte field and is NOT NUL-terminated, so it
+	 * must not be printed with %s. Copy it out with a fixed length and replace
+	 * any non-printable byte with '?' to avoid garbage on the console.
+	 */
+	{
+		char pnm[sizeof(emmc_cid.product_name) + 1];
+		unsigned int i;
+
+		for (i = 0; i < sizeof(emmc_cid.product_name); i++) {
+			char c = emmc_cid.product_name[i];
+
+			pnm[i] = (c >= 0x20 && c < 0x7f) ? c : '?';
+		}
+		pnm[i] = '\0';
+		/* pnm is only consumed by INFO(), which compiles to nothing when
+		 * LOG_LEVEL < INFO (e.g. mass-production builds). Mark it used so the
+		 * sanitize loop above does not trip -Werror=unused-but-set-variable.
+		 */
+		(void)pnm;
+		INFO("[BL2] eMMC cid: mid=0x%x bga=0x%x name=%s\n",
+		     emmc_cid.manufacturer_id, emmc_cid.card_bga, pnm);
+	}
 
 	/* CMD3: Set Relative Address */
 	zeromem(&cmd, sizeof(emmc_cmd_t));
@@ -187,7 +226,8 @@ retry:
 		return ret;
 
 	memcpy(&emmc_csd, &cmd.resp_data, sizeof(cmd.resp_data));
-	INFO("csd spec_vers:0x%x erase_grp_size:0x%x\n", emmc_csd.spec_vers, emmc_csd.erase_grp_size);
+	INFO("[BL2] eMMC csd: spec_vers=0x%x erase_grp_size=0x%x\n",
+	     emmc_csd.spec_vers, emmc_csd.erase_grp_size);
 
 	/* CMD7: Select Card */
 	zeromem(&cmd, sizeof(emmc_cmd_t));

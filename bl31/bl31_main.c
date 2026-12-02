@@ -83,9 +83,9 @@ void bl31_main(void)
 	/* Initialise helper libraries */
 	bl31_lib_init();
 	/* Initialize the runtime services e.g. psci. */
-	INFO("BL31: Initializing runtime services\n");
+	INFO("[BL31] Initializing runtime services\n");
 	runtime_svc_init();
-	NOTICE("U\r\n");
+	NOTICE("[BL31] runtime services ready\n");
 	/*
 	 * All the cold boot actions on the primary cpu are done. We now need to
 	 * decide which is the next image (BL32 or BL33) and how to execute it.
@@ -100,7 +100,7 @@ void bl31_main(void)
 	 * If SPD had registerd an init hook, invoke it.
 	 */
 	if (bl32_init) {
-		INFO("BL31: Initializing BL32\n");
+		INFO("[BL31] Initializing BL32\n");
 		(*bl32_init)();
 	}
 
@@ -169,14 +169,14 @@ void bl31_prepare_next_image_entry(void)
 
 	/* Determine which image to execute next */
 	image_type = bl31_get_next_image_type();
-	NOTICE("image_type :%x\n",image_type);
+	NOTICE("[BL31] next image_type=%x (0=secure/BL32, 1=normal/BL33)\n", image_type);
 	/* Program EL3 registers to enable entry into the next EL */
 	next_image_info = bl31_plat_get_next_image_ep_info(image_type);
 	assert(next_image_info);
 	assert(image_type == GET_SECURITY_STATE(next_image_info->h.attr));
 
-	INFO("BL31: Preparing for EL3 exit to %s world\n",
-		(image_type == SECURE) ? "secure" : "normal");
+	INFO("[BL31] Preparing for EL3 exit to %s world\n",
+	     (image_type == SECURE) ? "secure" : "normal");
 	print_entry_point_info(next_image_info);
 	cm_init_my_context(next_image_info);
 	cm_prepare_el3_exit(image_type);

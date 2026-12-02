@@ -43,13 +43,13 @@ static const emmc_ops_t bm_emmc_ops = {
 
 static bm_emmc_params_t bm_params = {
 	.reg_base = EMMC_BASE,
-	.clk_rate = 375 * 1000 * 1000,
+	.clk_rate = 400 * 1000 * 1000,
 	.bus_width = EMMC_BUS_WIDTH_4,
 	.flags = 0
 };
 
 #ifdef SUPPORT_SD_EMMC_CLOCK_ADJUSTMENT
-const uint32_t emmc_tran_freq = 52 * 1000 * 1000;
+const uint32_t emmc_tran_freq = 200 * 1000 * 1000;
 #endif
 
 static int bm_emmc_send_cmd_with_data(emmc_cmd_t *cmd)
@@ -386,7 +386,7 @@ static void bm_emmc_hw_init(void)
 	mmio_setbits_16(base + SDHCI_INT_STATUS_EN, 0xFFFF);
 	mmio_setbits_16(base + SDHCI_ERR_INT_STATUS_EN, 0xFFFF);
 
-	INFO("eMMC init done\n");
+	INFO("[BL2] eMMC hw init done\n");
 }
 
 #ifdef CONFIG_ENABLE_EMMC_HW_RESET_QFN
@@ -435,48 +435,248 @@ static void bm_emmc_dev_reset(void)
 #else
 static void bm_emmc_dev_reset(void)
 {
-	uintptr_t base, vendor_base;
+	static unsigned int reset_cnt;
+	uintptr_t base = bm_params.reg_base;
+	uintptr_t vendor_base;
 
-	base = bm_params.reg_base;
-	vendor_base = base + (mmio_read_16(base + P_VENDOR_SPECIFIC_AREA) & ((1<<12)-1));
+	/*
+	 * First attempt skips RST_n: ROM already powered the card and RST_n +
+	 * OCR re-wait costs tens of ms. Retries (after a failed init) pulse
+	 * RST_n, since after a warm reset the card may be left in HS200/sleep
+	 * where CMD0 alone does not recover it.
+	 */
+	if (reset_cnt++) {
+		vendor_base = base + (mmio_read_16(base + P_VENDOR_SPECIFIC_AREA) & ((1 << 12) - 1));
+		WARN("[BL2] eMMC RST_n reset\n");
+		mmio_clrbits_16(vendor_base + VENDOR_EMMC_CTRL, SDHCI_RESET_N);
+		mdelay(1);
+		mmio_setbits_16(vendor_base + VENDOR_EMMC_CTRL, SDHCI_RESET_N);
+		mdelay(1);
+	}
 
-	INFO("eMMC RST_n 0x%x\n", mmio_read_16(vendor_base + VENDOR_EMMC_CTRL));
-	mmio_clrbits_16(vendor_base + VENDOR_EMMC_CTRL, SDHCI_RESET_N);
-	INFO("eMMC RST_n1 n 0x%x\n", mmio_read_16(vendor_base + VENDOR_EMMC_CTRL));
-	mdelay(1);
-	mmio_setbits_16(vendor_base + VENDOR_EMMC_CTRL, SDHCI_RESET_N);
-	INFO("eMMC RST_n2 n 0x%x\n", mmio_read_16(vendor_base + VENDOR_EMMC_CTRL));
-	mdelay(1);
+	mmio_write_8(base + SDHCI_SOFTWARE_RESET, 0x6);
+	while (mmio_read_8(base + SDHCI_SOFTWARE_RESET) & 0x6)
+		;
 }
 #endif
+
+#define EMMC_CMD21			21
+
+/* SDHCI Host Control2 UHS mode: same encoding used for eMMC HS200 */
+#define SDHCI_CTRL_UHS_SDR104		0x0003
+#define SDHCI_CTRL_UHS_MASK		0x0007
+#define SDHCI_VENDOR_MSHC_CTRL_R	0x200
+#define EMMC_PLL_REG			0x030020A0
+#define EMMC_PLL_BYPASS_REG		0x03002108
+#define EMMC_PLL_BYPASS_BIT		0x180
+#define EMMC_HS200_TUNE_MAX		128
+#define EMMC_HS200_TAP_WINDOW_THLD	8
+#define EMMC_HS200_PROBE_STEP		4
+#define EMMC_HS200_PROBE_CNT		3
+
+static void bm_emmc_set_tap(uint16_t tap)
+{
+	uintptr_t base = bm_params.reg_base;
+
+	/* sd_clk_en off while updating RX delay */
+	mmio_clrbits_16(base + SDHCI_CLK_CTRL, BIT(2));
+	mmio_clrbits_32(base + SDHCI_VENDOR_MSHC_CTRL_R, BIT(1));
+	mmio_write_32(base + SDHCI_RX_DELAY_LINE, BIT(8) | ((tap & 0x7F) << 16));
+	mmio_write_32(base + SDHCI_PHY_CONFIG, 0);
+	mmio_setbits_16(base + SDHCI_CLK_CTRL, BIT(2));
+}
+
+static int bm_emmc_send_tuning_cmd(void)
+{
+	uintptr_t base = bm_params.reg_base;
+	uint32_t stat, flags = 0;
+	uint32_t emmc_timer;
+	uint32_t i;
+
+	while (mmio_read_32(base + SDHCI_PSTATE) & SDHCI_CMD_INHIBIT)
+		;
+
+	mmio_write_16(base + SDHCI_BLOCK_SIZE, SDHCI_MAKE_BLKSZ(0, 64));
+	mmio_write_16(base + SDHCI_BLOCK_COUNT, 1);
+	mmio_write_16(base + SDHCI_TRANSFER_MODE,
+		      SDHCI_TRNS_READ | SDHCI_TRNS_BLK_CNT_EN);
+	mmio_write_32(base + SDHCI_ARGUMENT, 0);
+
+	flags = SDHCI_CMD_RESP_SHORT | SDHCI_CMD_CRC | SDHCI_CMD_INDEX |
+		SDHCI_CMD_DATA;
+	mmio_write_16(base + SDHCI_COMMAND, SDHCI_MAKE_CMD(EMMC_CMD21, flags));
+
+	emmc_timer = get_timer(0);
+	while (1) {
+		stat = mmio_read_16(base + SDHCI_INT_STATUS);
+		if (stat & SDHCI_INT_ERROR) {
+			mmio_write_16(base + SDHCI_INT_STATUS, stat);
+			mmio_write_16(base + SDHCI_ERR_INT_STATUS,
+				      mmio_read_16(base + SDHCI_ERR_INT_STATUS));
+			mmio_write_8(base + SDHCI_SOFTWARE_RESET,
+				     SDHCI_RESET_CMD | SDHCI_RESET_DATA);
+			while (mmio_read_8(base + SDHCI_SOFTWARE_RESET) &
+			       (SDHCI_RESET_CMD | SDHCI_RESET_DATA))
+				;
+			return -EIO;
+		}
+		if (stat & SDHCI_INT_BUF_RD_READY) {
+			mmio_write_16(base + SDHCI_INT_STATUS,
+				      SDHCI_INT_BUF_RD_READY);
+			break;
+		}
+		if (get_timer(emmc_timer) > EMMC_CMD_TIMEOUT)
+			return -EIO;
+	}
+
+	/* Drain 64-byte tuning block; CRC already validated by host */
+	for (i = 0; i < 64 / 4; i++)
+		(void)mmio_read_32(base + SDHCI_BUF_DATA_R);
+
+	emmc_timer = get_timer(0);
+	while (1) {
+		stat = mmio_read_16(base + SDHCI_INT_STATUS);
+		if (stat & SDHCI_INT_ERROR) {
+			mmio_write_16(base + SDHCI_INT_STATUS, stat);
+			mmio_write_8(base + SDHCI_SOFTWARE_RESET,
+				     SDHCI_RESET_CMD | SDHCI_RESET_DATA);
+			while (mmio_read_8(base + SDHCI_SOFTWARE_RESET) &
+			       (SDHCI_RESET_CMD | SDHCI_RESET_DATA))
+				;
+			return -EIO;
+		}
+		if (stat & SDHCI_INT_XFER_COMPLETE) {
+			mmio_write_16(base + SDHCI_INT_STATUS, stat);
+			return 0;
+		}
+		if (get_timer(emmc_timer) > EMMC_CMD_TIMEOUT)
+			return -EIO;
+	}
+}
+
+static int bm_emmc_execute_tuning(void)
+{
+	uint16_t tap;
+	int ret;
+	int max_window = 0, cur_window = 0, max_idx = -1, cur_idx = -1;
+	int final_tap = -1;
+	unsigned int i;
+	/* This board's HS200 taps cluster ~16-32 (log showed 21/26). */
+	static const uint16_t seed_taps[] = {
+		24, 26, 20, 28, 16, 32, 12, 36, 8, 40
+	};
+	const int early_exit_margin = 16;
+
+	/*
+	 * Fast path: from a passing seed, probe outwards in coarse steps to
+	 * bound the window and settle on its middle. Costs at most
+	 * 2 * EMMC_HS200_PROBE_CNT + 2 CMD21s instead of a full 128-tap scan.
+	 */
+	for (i = 0; i < ARRAY_SIZE(seed_taps); i++) {
+		int lo, hi, t, k;
+
+		tap = seed_taps[i];
+		bm_emmc_set_tap(tap);
+		if (bm_emmc_send_tuning_cmd())
+			continue;
+
+		lo = tap;
+		hi = tap;
+
+		for (k = 1; k <= EMMC_HS200_PROBE_CNT; k++) {
+			t = tap - k * EMMC_HS200_PROBE_STEP;
+			if (t < 0)
+				break;
+			bm_emmc_set_tap(t);
+			if (bm_emmc_send_tuning_cmd())
+				break;
+			lo = t;
+		}
+		for (k = 1; k <= EMMC_HS200_PROBE_CNT; k++) {
+			t = tap + k * EMMC_HS200_PROBE_STEP;
+			if (t >= EMMC_HS200_TUNE_MAX)
+				break;
+			bm_emmc_set_tap(t);
+			if (bm_emmc_send_tuning_cmd())
+				break;
+			hi = t;
+		}
+		if (hi - lo < EMMC_HS200_TAP_WINDOW_THLD)
+			continue;
+
+		tap = (lo + hi) / 2;
+		bm_emmc_set_tap(tap);
+		if (bm_emmc_send_tuning_cmd())
+			continue;
+		INFO("[BL2] eMMC HS200 seed tap=%u window=[%d,%d]\n", tap, lo, hi);
+		return 0;
+	}
+
+	/* Fallback: fine scan with early exit */
+	for (tap = 0; tap < EMMC_HS200_TUNE_MAX; tap++) {
+		bm_emmc_set_tap(tap);
+		ret = bm_emmc_send_tuning_cmd();
+		if (!ret) {
+			if (cur_window == 0)
+				cur_idx = tap;
+			cur_window++;
+		} else {
+			if (cur_window > max_window) {
+				max_window = cur_window;
+				max_idx = cur_idx;
+			}
+			cur_window = 0;
+			if (max_window >= EMMC_HS200_TAP_WINDOW_THLD &&
+			    tap >= max_idx + max_window + early_exit_margin)
+				break;
+		}
+	}
+	if (cur_window > max_window) {
+		max_window = cur_window;
+		max_idx = cur_idx;
+	}
+
+	if (max_window < EMMC_HS200_TAP_WINDOW_THLD || max_idx < 0) {
+		ERROR("eMMC HS200 tuning failed (window=%d)\n", max_window);
+		return -EIO;
+	}
+
+	final_tap = max_idx + max_window / 2;
+	bm_emmc_set_tap((uint16_t)final_tap);
+	WARN("[BL2] eMMC HS200 tuning done, tap=%d window=%d\n",
+	     final_tap, max_window);
+	return 0;
+}
 
 static int bm_emmc_set_ios(int clk, int width, int is_hs_mode)
 {
 	int ret;
+	uintptr_t base = bm_params.reg_base;
+	uint16_t ctrl2;
 
 	switch (width) {
 	case EMMC_BUS_WIDTH_1:
 		ret = bm_emmc_set_ext_csd(183, 0);
 		if (ret < 0)
 			return ret;
-		mmio_write_8(bm_params.reg_base + SDHCI_HOST_CONTROL,
-			mmio_read_8(bm_params.reg_base + SDHCI_HOST_CONTROL)
+		mmio_write_8(base + SDHCI_HOST_CONTROL,
+			mmio_read_8(base + SDHCI_HOST_CONTROL)
 			& ~SDHCI_DAT_XFER_WIDTH);
 		break;
 	case EMMC_BUS_WIDTH_4:
 		ret = bm_emmc_set_ext_csd(183, 1);
 		if (ret < 0)
 			return ret;
-		mmio_write_8(bm_params.reg_base + SDHCI_HOST_CONTROL,
-			mmio_read_8(bm_params.reg_base + SDHCI_HOST_CONTROL)
+		mmio_write_8(base + SDHCI_HOST_CONTROL,
+			mmio_read_8(base + SDHCI_HOST_CONTROL)
 			| SDHCI_DAT_XFER_WIDTH);
 		break;
 	case EMMC_BUS_WIDTH_8:
 		ret = bm_emmc_set_ext_csd(183, 2);
 		if (ret < 0)
 			return ret;
-		mmio_write_8(bm_params.reg_base + SDHCI_HOST_CONTROL,
-			mmio_read_8(bm_params.reg_base + SDHCI_HOST_CONTROL)
+		mmio_write_8(base + SDHCI_HOST_CONTROL,
+			mmio_read_8(base + SDHCI_HOST_CONTROL)
 			| SDHCI_EXT_DAT_XFER);
 		break;
 	default:
@@ -484,15 +684,46 @@ static int bm_emmc_set_ios(int clk, int width, int is_hs_mode)
 		return -EINVAL;
 	}
 
-	if (is_hs_mode) {
-		mmio_write_8(bm_params.reg_base + SDHCI_HOST_CONTROL,
-			     mmio_read_8(bm_params.reg_base + SDHCI_HOST_CONTROL) | BIT(2));
-		// type A
-		mmio_write_16(bm_params.reg_base + SDHCI_HOST_CONTROL2,
-			      mmio_read_16(bm_params.reg_base + SDHCI_HOST_CONTROL2) | BIT(4));
+	if (is_hs_mode && clk >= 100 * 1000 * 1000) {
+		/* Raise eMMC source clock to 400MHz for HS200 */
+		mmio_write_32(EMMC_PLL_REG, 0x1);
+		mmio_clrbits_32(EMMC_PLL_BYPASS_REG, EMMC_PLL_BYPASS_BIT);
+
+		mmio_write_8(base + SDHCI_HOST_CONTROL,
+			     mmio_read_8(base + SDHCI_HOST_CONTROL) | BIT(2));
+
+		ctrl2 = mmio_read_16(base + SDHCI_HOST_CONTROL2);
+		ctrl2 &= ~SDHCI_CTRL_UHS_MASK;
+		ctrl2 |= SDHCI_CTRL_UHS_SDR104; /* HS200 shares SDR104 encoding */
+		ctrl2 |= BIT(4); /* driver strength type A */
+		mmio_write_16(base + SDHCI_HOST_CONTROL2, ctrl2);
+
+		/* Leave PHY TX bypass for HS200 (same as U-Boot SDR104 path) */
+		mmio_clrbits_32(base + SDHCI_VENDOR_MSHC_CTRL_R, BIT(1));
+		mmio_clrbits_32(base + SDHCI_PHY_CONFIG, REG_TX_BPS_SEL_CLR_MASK);
+		mmio_write_32(base + SDHCI_RX_DELAY_LINE, BIT(8));
+	} else if (is_hs_mode) {
+		mmio_write_8(base + SDHCI_HOST_CONTROL,
+			     mmio_read_8(base + SDHCI_HOST_CONTROL) | BIT(2));
+		/* HS 52MHz: type A, PHY TX bypass */
+		ctrl2 = mmio_read_16(base + SDHCI_HOST_CONTROL2);
+		ctrl2 &= ~SDHCI_CTRL_UHS_MASK;
+		ctrl2 |= BIT(4);
+		mmio_write_16(base + SDHCI_HOST_CONTROL2, ctrl2);
+		mmio_setbits_32(base + SDHCI_VENDOR_MSHC_CTRL_R, BIT(1));
+		mmio_clrsetbits_32(base + SDHCI_PHY_CONFIG, REG_TX_BPS_SEL_CLR_MASK,
+				   REG_TX_BPS_SEL_BYPASS << REG_TX_BPS_SEL_SHIFT);
+		mmio_write_32(base + SDHCI_RX_DELAY_LINE, 0x1000100);
 	}
 
-	return bm_emmc_set_clk(clk);
+	ret = bm_emmc_set_clk(clk);
+	if (ret < 0)
+		return ret;
+
+	if (is_hs_mode && clk >= 100 * 1000 * 1000)
+		return bm_emmc_execute_tuning();
+
+	return 0;
 }
 
 static int bm_emmc_prepare(int lba, uintptr_t buf, size_t size)
@@ -561,7 +792,7 @@ static void bm_emmc_hw_reset(void)
 	mmio_write_16(base + SDHCI_CLK_CTRL,
 		      (mmio_read_16(base + SDHCI_CLK_CTRL) & 0x3F) | DEFAULT_DIV_EMMC_INIT_CLOCK << 8);
 
-	mdelay(1);
+	udelay(100);
 
 	// reset IP
 	mmio_write_8(base + SDHCI_SOFTWARE_RESET, 0x7);
@@ -616,8 +847,17 @@ void bm_emmc_phy_init(void)
 
 void bm_emmc_init(void)
 {
-	NOTICE("EMI/%d/%d.", bm_params.clk_rate, EMMC_TRAN_FREQ);
+	uint32_t t0 __attribute__((unused)) = read_time_ms();
+
+	INFO("[BL2] eMMC init: clk=%d tran_freq=%d\n", bm_params.clk_rate, EMMC_TRAN_FREQ);
 	bm_emmc_phy_init();
-	if (emmc_init(&bm_emmc_ops, EMMC_TRAN_FREQ, bm_params.bus_width, bm_params.flags) < 0)
-		ERROR("eMMC initializing failed\n");
+	if (emmc_init(&bm_emmc_ops, EMMC_TRAN_FREQ, bm_params.bus_width, bm_params.flags) < 0) {
+		/* Full host reset; enumerate's ops->reset() now pulses RST_n. */
+		WARN("[BL2] eMMC init failed, retry with card reset\n");
+		bm_emmc_phy_init();
+		if (emmc_init(&bm_emmc_ops, EMMC_TRAN_FREQ, bm_params.bus_width, bm_params.flags) < 0)
+			ERROR("eMMC initializing failed\n");
+	}
+	/* WARN survives LOG_LEVEL=1 / AOV_REDUCE_TIME (NOTICE is compiled out). */
+	INFO("[BL2] eMMC init done %ums\n", read_time_ms() - t0);
 }

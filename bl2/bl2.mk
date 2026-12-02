@@ -27,6 +27,7 @@ BL2_INCLUDES += \
 	-Ilib/utils \
 	-Ilib/lzma \
 	-Ilib/lz4 \
+	-Ilib/crc \
 	-Ilib/cli_simple \
 	${STDLIB_INCLUDES_V2} \
 	${CRYPT_INCLUDES}
@@ -42,6 +43,7 @@ BL2_COMMON_SOURCES = \
 	drivers/spinand/cvi_spinand.c \
 	drivers/emmc/emmc.c \
 	drivers/emmc/cvi_emmc.c \
+	lib/crc/crc16.c \
 	${STDLIB_SRCS_v2} \
 	${CRYPT_SOURCES}
 

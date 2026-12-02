@@ -44,7 +44,11 @@ MAKE_HELPERS_DIRECTORY := make_helpers/
 
 V ?= 0
 DEBUG := 0
+ifeq ($(AOV_REDUCE_TIME), y)
+LOG_LEVEL := 1
+else
 LOG_LEVEL := 3
+endif
 ENABLE_ASSERTIONS := 1
 PRINTF_TIMESTAMP := 0
 BL2_CLI_SIMPLE := 0
@@ -466,6 +470,10 @@ endif
 
 ifeq ($(SUSPEND), y)
 CFLAGS += -DCONFIG_SUSPEND
+endif
+
+ifeq ($(AOV_REDUCE_TIME), y)
+CFLAGS += -DCONFIG_AOV_REDUCE_TIME
 endif
 ################################################################################
 # Build targets

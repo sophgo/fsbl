@@ -14,6 +14,7 @@
 #include <emmc/emmc.h>
 #include <cvipart.h>
 #include <stdbool.h>
+#include <crc16.h>
 #if defined(CONFIG_BOARD_palladium)
 #include <ddr_sys_bring_up_pld.h>
 #elif defined(CONFIG_BOARD_fpga)
@@ -75,7 +76,6 @@ void rom_api_redirect(void)
 {
 	if (!(mmio_read_32(REG_TOP_CONF_INFO) & 0x00100000))
 		return;
-
 	NOTICE("%s, %d. Redirect the rom api address.\n", __FUNCTION__, __LINE__);
 	p_rom_api.get_boot_src = (void *)0x0000000005400020;
 	p_rom_api.set_boot_src = (void *)0x0000000005400040;
@@ -185,7 +185,7 @@ int load_param2(int retry)
 	uint32_t crc;
 	int ret = -1;
 
-	NOTICE("P2S/0x%lx/%p.\n", sizeof(fip_param2), &fip_param2);
+	INFO("[BL2] Load param2: size=0x%lx buf=%p\n", sizeof(fip_param2), &fip_param2);
 #if BL2_LOAD_IMAGE_SPLIT
 	ret = bl2_load_image_split(&fip_param2, fip_param1->param2_loadaddr, PARAM2_SIZE, retry);
 #else
@@ -203,13 +203,13 @@ int load_param2(int retry)
 		return -1;
 	}
 
-	crc = p_rom_api.image_crc(&fip_param2.reserved1, sizeof(fip_param2) - 12);
+	crc = crc16_ccitt_with_tag(&fip_param2.reserved1, sizeof(fip_param2) - 12);
 	if (crc != fip_param2.param2_cksum) {
 		ERROR("param2_cksum (0x%x/0x%x)\n", crc, fip_param2.param2_cksum);
 		return -1;
 	}
 
-	NOTICE("P2E.\n");
+	INFO("[BL2] param2 loaded (crc ok)\n");
 
 	return 0;
 }
@@ -324,14 +324,14 @@ static int check_blcp_2nd_header(struct blcp_2nd_header *header)
 
 int load_user_param_and_logo(int retry)
 {
-#ifdef LOGO_OFFSET
+#if defined(LOGO_OFFSET) && (CVIMMAP_RTOS_LOGO_SIZE > 0)
 	int ret = -1;
 	void *image_buf = NULL;
 	u_int8_t is_read_fip_partition = 1;
 
 	image_buf  = (void *)(uintptr_t)CVIMMAP_RTOS_LOGO_ADDR;
 
-	NOTICE("LOGO:0x%x/0x%d/0x%p\n", LOGO_OFFSET, LOGO_SIZE, image_buf);
+	INFO("[BL2] Load logo: off=0x%x size=%d buf=%p\n", LOGO_OFFSET, LOGO_SIZE, image_buf);
 	if (p_rom_api.get_boot_src() == BOOT_SRC_EMMC || p_rom_api.get_boot_src() == BOOT_SRC_SPI_NAND)
 		is_read_fip_partition = 0;
 
@@ -345,7 +345,7 @@ int load_user_param_and_logo(int retry)
 		return ret;
 	}
 
-	NOTICE("UPE.\n");
+	INFO("[BL2] logo loaded\n");
 #endif
 #ifdef PARAM_OFFSET
 	if (BL_PARAM_RUNADDR) {
@@ -355,7 +355,7 @@ int load_user_param_and_logo(int retry)
 
 		image_buf  = (void *)(uintptr_t)BL_PARAM_RUNADDR;
 
-		NOTICE("PARAM:0x%x/0x%d/0x%p\n", PARAM_OFFSET, PARAM_SIZE, image_buf);
+		INFO("[BL2] Load param: off=0x%x size=%d buf=%p\n", PARAM_OFFSET, PARAM_SIZE, image_buf);
 		if (p_rom_api.get_boot_src() == BOOT_SRC_EMMC || p_rom_api.get_boot_src() == BOOT_SRC_SPI_NAND)
 			is_read_fip_partition = 0;
 
@@ -368,7 +368,7 @@ int load_user_param_and_logo(int retry)
 				  PARAM_OFFSET, PARAM_SIZE, retry);
 			return ret;
 		}
-		NOTICE("PUPE.\n");
+		INFO("[BL2] param loaded\n");
 	}
 #endif
 	return 0;
@@ -459,7 +459,7 @@ int load_blcp_2nd(int retry)
 		return ret;
 	}
 
-	crc = p_rom_api.image_crc(image_buf, raw_image_size);
+	crc = crc16_ccitt_with_tag(image_buf, raw_image_size);
 	if (crc != blcp_2nd_header->blcp_2nd_cksum) {
 		ERROR("blcp_2nd_cksum (0x%x/0x%x)\n", crc, blcp_2nd_header->blcp_2nd_cksum);
 		for (int i = 0; i <= raw_image_size / sizeof(uint16_t); i++) {
@@ -523,7 +523,8 @@ int load_blcp_2nd(int retry)
 		else
 			reset_c906l(blcp_2nd_header->blcp_2nd_runaddr);
 	}
-	NOTICE("C2E.\n");
+	NOTICE("[BL2] Load blcp_2nd(C906L): run=0x%lx size=0x%x\n",
+	       blcp_2nd_header->blcp_2nd_runaddr, blcp_2nd_header->blcp_2nd_size);
 	return 0;
 }
 
@@ -532,11 +533,11 @@ int load_monitor(int retry, uint64_t *monitor_entry)
 	uint32_t crc;
 	int ret = -1;
 
-	NOTICE("MS/0x%lx/0x%lx/0x%x.\n", fip_param2.monitor_loadaddr, fip_param2.monitor_runaddr,
-		   fip_param2.monitor_size);
+	INFO("[BL2] monitor(BL31): load=0x%lx run=0x%lx size=0x%x\n", fip_param2.monitor_loadaddr,
+	     fip_param2.monitor_runaddr, fip_param2.monitor_size);
 
 	if (!fip_param2.monitor_runaddr) {
-		NOTICE("No monitor.\n");
+		NOTICE("[BL2] No monitor(BL31)\n");
 		return 0;
 	}
 
@@ -570,7 +571,7 @@ int load_monitor(int retry, uint64_t *monitor_entry)
 		return ret;
 	}
 
-	crc = p_rom_api.image_crc((void *)(uintptr_t)fip_param2.monitor_runaddr, fip_param2.monitor_size);
+	crc = crc16_ccitt_with_tag((void *)(uintptr_t)fip_param2.monitor_runaddr, fip_param2.monitor_size);
 	if (crc != fip_param2.monitor_cksum) {
 		ERROR("monitor_cksum (0x%x/0x%x)\n", crc, fip_param2.monitor_cksum);
 		return -1;
@@ -583,7 +584,8 @@ int load_monitor(int retry, uint64_t *monitor_entry)
 	}
 
 	flush_dcache_range(fip_param2.monitor_runaddr, fip_param2.monitor_size);
-	NOTICE("ME.\n");
+	NOTICE("[BL2] Load monitor(BL31): run=0x%lx size=0x%x\n",
+	       fip_param2.monitor_runaddr, fip_param2.monitor_size);
 
 	*monitor_entry = fip_param2.monitor_runaddr;
 
@@ -594,11 +596,11 @@ int load_bl32(int retry)
 {
 	uint32_t crc;
 	int ret = -1;
-	NOTICE("BL32/0x%lx/0x%lx/0x%x.\n", fip_param2.bl32_loadaddr,
-		   fip_param2.bl32_runaddr, fip_param2.bl32_size);
+	INFO("[BL2] bl32: load=0x%lx run=0x%lx size=0x%x\n", fip_param2.bl32_loadaddr,
+	     fip_param2.bl32_runaddr, fip_param2.bl32_size);
 
 	if (!fip_param2.bl32_runaddr) {
-		NOTICE("No monitor.\n");
+		NOTICE("[BL2] No bl32\n");
 		return 0;
 	}
 
@@ -632,20 +634,21 @@ int load_bl32(int retry)
 		return ret;
 	}
 
-	crc = p_rom_api.image_crc((void *)(uintptr_t)fip_param2.bl32_runaddr, fip_param2.bl32_size);
+	crc = crc16_ccitt_with_tag((void *)(uintptr_t)fip_param2.bl32_runaddr, fip_param2.bl32_size);
 	if (crc != fip_param2.bl32_cksum) {
-		ERROR("monitor_cksum (0x%x/0x%x)\n", crc, fip_param2.bl32_cksum);
+		ERROR("bl32_cksum (0x%x/0x%x)\n", crc, fip_param2.bl32_cksum);
 		return -1;
 	}
 
 	ret = dec_verify_image((void *)(uintptr_t)fip_param2.bl32_runaddr, fip_param2.bl32_size, 0, fip_param1);
 	if (ret < 0) {
-		ERROR("verify monitor (%d)\n", ret);
+		ERROR("verify bl32 (%d)\n", ret);
 		return ret;
 	}
 
 	flush_dcache_range(fip_param2.bl32_runaddr, fip_param2.bl32_size);
-	NOTICE("BL32.E.\n");
+	NOTICE("[BL2] Load bl32: run=0x%lx size=0x%x\n",
+	       fip_param2.bl32_runaddr, fip_param2.bl32_size);
 	return 0;
 }
 
@@ -654,11 +657,11 @@ int load_blmcu(int retry)
 	uint32_t crc;
 	int ret = -1;
 
-	NOTICE("BLMCU/0x%lx/0x%lx/0x%x.\n", fip_param2.blmcu_loadaddr, fip_param2.blmcu_runaddr,
-		   fip_param2.blmcu_size);
+	INFO("[BL2] blmcu: load=0x%lx run=0x%lx size=0x%x\n", fip_param2.blmcu_loadaddr,
+	     fip_param2.blmcu_runaddr, fip_param2.blmcu_size);
 
 	if (!fip_param2.blmcu_runaddr) {
-		NOTICE("No blmcu.\n");
+		NOTICE("[BL2] No blmcu\n");
 		return 0;
 	}
 
@@ -692,7 +695,8 @@ int load_blmcu(int retry)
 	mmio_write_32(0x05025024, 0x5200000);
 	mmio_write_32(0x05025018, 0x1fffff);
 
-	NOTICE("BLMCU.E.\n");
+	NOTICE("[BL2] Load blmcu: run=0x%lx size=0x%x\n",
+	       fip_param2.blmcu_runaddr, fip_param2.blmcu_size);
 
 	return 0;
 }
@@ -761,7 +765,7 @@ int load_loader_2nd(int retry, uint64_t *loader_2nd_entry)
 	int reading_size;
 	void *image_buf;
 
-	NOTICE("L2/0x%lx.\n", fip_param2.loader_2nd_loadaddr);
+	INFO("[BL2] loader_2nd: load=0x%lx\n", fip_param2.loader_2nd_loadaddr);
 
 // #ifdef USB_DL_BY_FSBL
 // 	if (p_rom_api.get_boot_src() == BOOT_SRC_USB)
@@ -782,8 +786,9 @@ int load_loader_2nd(int retry, uint64_t *loader_2nd_entry)
 	}
 	reading_size = ROUND_UP(loader_2nd_header->size, BLOCK_SIZE);
 
-	NOTICE("L2/0x%x/0x%x/0x%lx/0x%x/0x%x\n", loader_2nd_header->magic, loader_2nd_header->cksum,
-		   loader_2nd_header->runaddr, loader_2nd_header->size, reading_size);
+	INFO("[BL2] loader_2nd: magic=0x%x cksum=0x%x run=0x%lx size=0x%x read=0x%x\n",
+	     loader_2nd_header->magic, loader_2nd_header->cksum,
+	     loader_2nd_header->runaddr, loader_2nd_header->size, reading_size);
 
 #ifdef ENABLE_BURN_BUTTON
 	if (button_usb_down_pressed()) {
@@ -809,7 +814,7 @@ int load_loader_2nd(int retry, uint64_t *loader_2nd_entry)
 		break;
 	}
 	if (comp_type) {
-		NOTICE("COMP/%d.\n", comp_type);
+		INFO("[BL2] loader_2nd compressed: type=%d (1=LZMA,2=LZ4)\n", comp_type);
 		image_buf = (void *)DECOMP_BUF_ADDR;
 	} else {
 		image_buf = (void *)loader_2nd_header->runaddr;
@@ -832,7 +837,7 @@ int load_loader_2nd(int retry, uint64_t *loader_2nd_entry)
 			  fip_param2.loader_2nd_loadaddr, reading_size, retry);
 		return ret;
 	}
-	crc = p_rom_api.image_crc(image_buf + cksum_offset, loader_2nd_header->size - cksum_offset);
+	crc = crc16_ccitt_with_tag(image_buf + cksum_offset, loader_2nd_header->size - cksum_offset);
 	if (crc != loader_2nd_header->cksum) {
 		ERROR("loader_2nd_cksum (0x%x/0x%x)\n", crc, loader_2nd_header->cksum);
 		return -1;
@@ -872,7 +877,8 @@ done:
 #endif
 	flush_dcache_range(loader_2nd_header->runaddr, reading_size);
 	time_records->fsbl_decomp_end = read_time_ms();
-	NOTICE("Loader_2nd loaded.\n");
+	NOTICE("[BL2] Load loader_2nd(u-boot): run=0x%lx size=0x%x\n",
+	       loader_2nd_header->runaddr, reading_size);
 
 	*loader_2nd_entry = loader_2nd_header->runaddr + sizeof(struct loader_2nd_header);
 
@@ -1047,12 +1053,12 @@ retry_from_flash:
 
 	// switch_rtc_mode_2nd_stage();
 
-	NOTICE("M/%lx/N/%lx/", monitor_entry, loader_2nd_entry);
+	INFO("[BL2] entries: monitor(BL31)=0x%lx loader_2nd=0x%lx\n", monitor_entry, loader_2nd_entry);
 	if (monitor_entry) {
-		INFO("From BL2 jump to BL31 at 0x%lx.\n", monitor_entry);
+		NOTICE("[BL2] Jump to BL31 @0x%lx\n", monitor_entry);
 		jump_to_monitor(monitor_entry, loader_2nd_entry);
 	} else {
-		INFO("Jump to loader_2nd at 0x%lx.\n", loader_2nd_entry);
+		NOTICE("[BL2] Jump to loader_2nd @0x%lx\n", loader_2nd_entry);
 		jump_to_loader_2nd(loader_2nd_entry);
 	}
 

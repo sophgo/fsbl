@@ -129,8 +129,8 @@ void cvx16_pinmux(void)
 		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x76153280);
 		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000004);
 		break;
-	case DDR_VENDOR_UNILC_N25_1G:
-		// UnilC_DDR3_1G
+	case DDR_VENDOR_UNIIC_N25_1G:
+		// UniIC_DDR3_1G
 		mmio_write_32(0x0000 + PHYD_BASE_ADDR, 0x08020B07);
 		mmio_write_32(0x0004 + PHYD_BASE_ADDR, 0x00030905);
 		mmio_write_32(0x0008 + PHYD_BASE_ADDR, 0x04010006);
@@ -144,8 +144,8 @@ void cvx16_pinmux(void)
 		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x76513820);
 		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000004);
 		break;
-	case DDR_VENDOR_UNILC_N21_2G:
-		// UnilC_DDR3_2G
+	case DDR_VENDOR_UNIIC_N21_2G:
+		// UniIC_DDR3_2G
 		mmio_write_32(0x0000 + PHYD_BASE_ADDR, 0x08070D09);
 		mmio_write_32(0x0004 + PHYD_BASE_ADDR, 0x0605020B);
 		mmio_write_32(0x0008 + PHYD_BASE_ADDR, 0x14040100);
@@ -156,7 +156,7 @@ void cvx16_pinmux(void)
 		mmio_write_32(0x001C + PHYD_BASE_ADDR, 0x00000100);
 		mmio_write_32(0x0020 + PHYD_BASE_ADDR, 0x82135764);
 		mmio_write_32(0x0024 + PHYD_BASE_ADDR, 0x00000000);
-		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x76513208);
+		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x67513208);
 		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000004);
 		break;
 	case DDR_VENDOR_ESMT_N21_2G:
@@ -189,14 +189,14 @@ void cvx16_pinmux(void)
 		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x45172380);
 		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000006);
 		break;
-	case DDR_VENDOR_UNILC_N25_512M_DDR2:
+	case DDR_VENDOR_UNIIC_N25_512M_DDR2:
 		// UniIC_DDR2_512M
 		mmio_write_32(0x0000 + PHYD_BASE_ADDR, 0x00040608);
 		mmio_write_32(0x0004 + PHYD_BASE_ADDR, 0x02090B0C);
-		mmio_write_32(0x0008 + PHYD_BASE_ADDR, 0x0E01070D);
+		mmio_write_32(0x0008 + PHYD_BASE_ADDR, 0x00010700);
 		mmio_write_32(0x000C + PHYD_BASE_ADDR, 0x0A031605);
-		mmio_write_32(0x0010 + PHYD_BASE_ADDR, 0x10110F14);
-		mmio_write_32(0x0014 + PHYD_BASE_ADDR, 0x00121513);
+		mmio_write_32(0x0010 + PHYD_BASE_ADDR, 0x13140011);
+		mmio_write_32(0x0014 + PHYD_BASE_ADDR, 0x00001012);
 		mmio_write_32(0x0018 + PHYD_BASE_ADDR, 0x00000000);
 		mmio_write_32(0x001C + PHYD_BASE_ADDR, 0x00000100);
 		mmio_write_32(0x0020 + PHYD_BASE_ADDR, 0x61437025);
@@ -218,6 +218,21 @@ void cvx16_pinmux(void)
 		mmio_write_32(0x0024 + PHYD_BASE_ADDR, 0x00000007);
 		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x76012345);
 		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000008);
+		break;
+	case DDR_EXTERN_DDR3:
+		// external ddr3, CV1848K EVB bonding table (CA + DQ domains)
+		mmio_write_32(0x0000 + PHYD_BASE_ADDR, 0x0E0D0902);
+		mmio_write_32(0x0004 + PHYD_BASE_ADDR, 0x12081500);
+		mmio_write_32(0x0008 + PHYD_BASE_ADDR, 0x0B040706);
+		mmio_write_32(0x000C + PHYD_BASE_ADDR, 0x13031405);
+		mmio_write_32(0x0010 + PHYD_BASE_ADDR, 0x0110160C);
+		mmio_write_32(0x0014 + PHYD_BASE_ADDR, 0x000F110A);
+		mmio_write_32(0x0018 + PHYD_BASE_ADDR, 0x00000000);
+		mmio_write_32(0x001C + PHYD_BASE_ADDR, 0x00000100);
+		mmio_write_32(0x0020 + PHYD_BASE_ADDR, 0x28375064);
+		mmio_write_32(0x0024 + PHYD_BASE_ADDR, 0x00000001);
+		mmio_write_32(0x0028 + PHYD_BASE_ADDR, 0x42807135);
+		mmio_write_32(0x002C + PHYD_BASE_ADDR, 0x00000006);
 		break;
 	}
 

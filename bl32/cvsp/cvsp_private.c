@@ -229,6 +229,26 @@ bmsp_args_t *cvsp_privte_sm3_handler(uint64_t func, uint64_t arg1,
     return bmsp_set_smc_args(TEESMC_OPTEED_RETURN_CALL_DONE, ret, 0, 0, 0, 0, 0, 0);
 }
 
+// reset c906
+bmsp_args_t *cvsp_privte_c906_handler(uint64_t func, uint64_t arg1,
+					uint64_t arg2, uint64_t arg3,
+					uint64_t arg4, uint64_t arg5,
+					uint64_t arg6, uint64_t arg7)
+{
+	uint64_t reset_address = arg1;
+
+	mmio_clrbits_32(0x3003024, 1 << 6);
+
+	mmio_setbits_32(SEC_SYS_BASE + 0x04, 1 << 13);
+	mmio_write_32(SEC_SYS_BASE + 0x20, reset_address);
+	mmio_write_32(SEC_SYS_BASE + 0x24, reset_address >> 32);
+
+	mmio_setbits_32(0x3003024, 1 << 6);
+
+	return bmsp_set_smc_args(TEESMC_OPTEED_RETURN_CALL_DONE, 1, 0, 0, 0, 0, 0,
+						 0);
+}
+
 // SM4接口修改
 bmsp_args_t *cvsp_privte_sm4_handler(u64 func, u64 arg1, u64 arg2, u64 arg3,
                      u64 arg4, u64 arg5, u64 arg6, u64 arg7)
@@ -496,6 +516,9 @@ bmsp_args_t *cvsp_private_smc_handler(uint64_t func, uint64_t arg1,
 						arg5, arg6, arg7);
 	case OPTEE_SMC_CALL_CV_SM3:
 		return cvsp_privte_sm3_handler(func, arg1, arg2, arg3, arg4,
+						arg5, arg6, arg7);
+	case OPTEE_SMC_CALL_CV_C906:
+		return cvsp_privte_c906_handler(func, arg1, arg2, arg3, arg4,
 						arg5, arg6, arg7);
 	default:
 		ERROR("Unknown func id (0x%lx)\n", func);

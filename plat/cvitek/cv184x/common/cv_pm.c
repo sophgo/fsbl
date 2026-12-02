@@ -145,6 +145,7 @@ static int bm_validate_power_state(unsigned int power_state, psci_power_state_t 
 
 DEFINE_BAKERY_LOCK(console_lock);
 
+#ifndef CONFIG_AOV_REDUCE_TIME
 static void print_entry(const char *caller)
 {
 	unsigned int idx = plat_my_core_pos();
@@ -152,7 +153,9 @@ static void print_entry(const char *caller)
 	NOTICE("CPU :%d %s\n", idx, caller);
 	bakery_lock_release(&console_lock);
 }
-
+#else
+static void print_entry(const char *caller){}
+#endif
 /*******************************************************************************
  * Platform handler called to check the validity of the non secure
  * entrypoint.
@@ -327,7 +330,13 @@ void plat_primary_suspend(void)
 	void (*suspend_func)(void) = (void *)PM_SRAM_BASE;
 	size_t bin_size = (size_t)(pm_sram_bin_end - pm_sram_bin);
 
+	/* clk_tpu_sys/clk_tpu must be on before the AXI/TPU SRAM accesses below */
+	mmio_setbits_32(CLKGEN_BASE + 0xe8, BIT(11) | BIT(13));
+	mdelay(10);
+
+#ifndef CONFIG_AOV_REDUCE_TIME
 	console_init(PLAT_BOOT_UART_BASE, clk_in_hz, PLAT_CONSOLE_BAUDRATE);
+#endif
 	NOTICE("Load suspend code. size=%lu\n", pm_sram_bin_end - pm_sram_bin);
 
 	if ((pm_sram_bin_end - pm_sram_bin) > 0x2000) {
@@ -341,7 +350,6 @@ void plat_primary_suspend(void)
 	memcpy((void *)RTC_SRAM_TRUSTED_MAILBOX_BASE, (void *)PLAT_BM_TRUSTED_MAILBOX_BASE,
 	       PLAT_BM_TRUSTED_MAILBOX_SIZE);
 
-	mmio_setbits_32(0x03002000, BIT(4)); // enable clk_tpu
 	memcpy((void *)PM_SRAM_BASE, pm_sram_bin, pm_sram_bin_end - pm_sram_bin);
 	rtc_latch_pinmux_settings();
 	rtc_power_saving_settings_for_suspend();
